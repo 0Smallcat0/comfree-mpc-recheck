@@ -1,0 +1,26 @@
+name: run
+on:
+  workflow_dispatch:
+    inputs:
+      args: {description: "arguments for run_trials.py without --seeds", required: true}
+      shards: {description: 'JSON list of seed ranges, e.g. ["0-9","10-19"]', required: true}
+      mujoco: {default: "3.2.2"}
+jobs:
+  trials:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -q mujoco==${{ inputs.mujoco }} casadi==3.6.7 numpy==1.26.4 matplotlib==3.9.2
+      - run: |
+          git clone -q https://github.com/asu-iris/Complementarity-Free-Dexterous-Manipulation /tmp/lab
+          git -C /tmp/lab checkout -q 87b320ffb4b40ab4f3aa344371f6e5e8d619aa7e
+          python run_trials.py --repo /tmp/lab --seeds ${{ matrix.seeds }} ${{ inputs.args }} --out trials-${{ matrix.seeds }}.jsonl
+      - uses: actions/upload-artifact@v4
+        with: {name: "trials-${{ matrix.seeds }}", path: "trials-*.jsonl"}
