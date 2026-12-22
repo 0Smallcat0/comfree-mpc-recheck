@@ -53,22 +53,29 @@ def keep_on_palm(param, pos=1, ub=None, guard=0):
 # Allegro only: play each plan forward in a copy of the simulator before acting.
 # veto: keep the authors' plan unless it drops the object, then take the best
 # alternative; pick: always take the plan with the lowest cost of the authors.
-LOOK = {"veto": False, "pick": True}
+# veto_wrong: the copy has 30 % too little friction and a 30 % too heavy object.
+LOOK = {"veto": False, "pick": True, "veto_wrong": False}
 VARIANTS.update({k: None for k in LOOK})
 ALTERNATIVES = [(0.1, 0.5), (0.2, 0.1), (0.2, 2.0), (0.05, 0.5)]  # (joint step limit, contact stiffness)
 HOLD, DROP = 4, 0.07  # extra steps with the fingers held; metres from the target
 
 
 class LookAhead:
-    def __init__(self, param, env, contact, mpc, always):
+    def __init__(self, param, env, contact, mpc, always, wrong=False):
         import mujoco
+        self.model = mujoco.MjModel.from_xml_path(param.model_path_)
+        if wrong:
+            body = self.model.geom_bodyid[mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, "obj")]
+            self.model.body_mass[body] *= 1.3
+            self.model.body_inertia[body] *= 1.3
+            self.model.geom_friction[:] *= 0.7
         self.p, self.env, self.contact, self.mpc, self.always, self.mj = param, env, contact, mpc, always, mujoco
-        self.copy, self.used = mujoco.MjData(env.model_), 0
+        self.copy, self.used = mujoco.MjData(self.model), 0
         self.ref = (param.mpc_u_ub_, param.model_params)
 
     def cost(self, plan, info):
         import numpy as np
-        m, d, T = self.env.model_, self.copy, len(plan)
+        m, d, T = self.model, self.copy, len(plan)
         full = self.mj.mjtState.mjSTATE_INTEGRATION
         state = np.empty(self.mj.mj_stateSize(m, full))
         self.mj.mj_getState(m, self.env.data_, state, full)
@@ -149,7 +156,7 @@ def trial(job):
     env = mod(f"envs.{hand}_env").MjSimulator(param)
     with contextlib.redirect_stdout(open(os.devnull, "w")):
         mpc = mod("planning.mpc_explicit").MPCExplicit(param)
-        look = LookAhead(param, env, contact, mpc, LOOK[variant]) if variant in LOOK else None
+        look = LookAhead(param, env, contact, mpc, LOOK[variant], variant == "veto_wrong") if variant in LOOK else None
         rule, n_rec, left, since, best = VARIANTS[variant], 0, 0, 0, np.inf
         home = np.array(param.init_robot_qpos_, float)
         ok, steps, traj, t0 = 0, 0, [], time.time()
