@@ -69,18 +69,21 @@ class LookAhead:
     def cost(self, plan, info):
         import numpy as np
         m, d, T = self.env.model_, self.copy, len(plan)
-        self.mj.mj_copyData(d, m, self.env.data_)
-        J, state = 0.0, lambda: np.concatenate((d.qpos[-7:], d.qpos[:16]))
+        full = self.mj.mjtState.mjSTATE_INTEGRATION
+        state = np.empty(self.mj.mj_stateSize(m, full))
+        self.mj.mj_getState(m, self.env.data_, state, full)
+        self.mj.mj_setState(m, d, state, full)
+        J, pose = 0.0, lambda: np.concatenate((d.qpos[-7:], d.qpos[:16]))
         for k in range(T + HOLD):
             u = plan[k] if k < T else np.zeros(16)
             if k < T:
-                J += float(self.mpc.path_cost_fn(state(), u, info))
+                J += float(self.mpc.path_cost_fn(pose(), u, info))
             goal = d.qpos[:16] + u
             for _ in range(self.p.frame_skip_):
                 d.ctrl = goal
                 self.mj.mj_step(m, d)
             if k == T - 1:
-                J += float(self.mpc.final_cost_fn(state(), info))
+                J += float(self.mpc.final_cost_fn(pose(), info))
             if np.linalg.norm(d.qpos[-7:-4] - self.p.target_p_) > DROP:
                 return J + 1e4 - k
         return J
