@@ -9,6 +9,8 @@ The loop in trial() follows the steps of the authors'
 examples/mpc/<hand>/<object>/test.py; the viewer window is replaced by a stub.
 Variants: base = released code; veto = with the look-ahead check; veto_wrong =
 the same check with a wrong model; the others are rules that were tried and dropped.
+--sense gives the controller and the check a measured state instead of the exact
+one (Allegro only); success and drops are still judged on the true state.
 """
 import argparse, importlib, json, multiprocessing as mp, os, re, sys, time, types
 
@@ -59,6 +61,65 @@ LOOK = {"veto": False, "pick": True, "veto_wrong": False}
 VARIANTS.update({k: None for k in LOOK})
 ALTERNATIVES = [(0.1, 0.5), (0.2, 0.1), (0.2, 2.0), (0.05, 0.5)]  # (joint step limit, contact stiffness)
 HOLD, DROP = 4, 0.07  # extra steps with the fingers held; metres from the target
+
+
+# What the controller sees: standard deviations of the fixed error (one draw per
+# trial) and of the error of each reading, and the age of the reading in simulator
+# steps of 2 ms. Sources of the numbers: PLAN-sensing.md
+ERROR = dict(pos=(5e-3, 1e-3), rot=(0.1, 0.1), joint=5e-3)  # m, rad, rad
+HALF = dict(pos=(2.5e-3, 5e-4), rot=(0.05, 0.05), joint=2.5e-3)
+SENSE = {"exact": None, "delay": dict(late=40), "error": dict(ERROR, late=0),
+         "both": dict(ERROR, late=40), "half": dict(HALF, late=20)}
+
+
+class Sensor:
+    """Stands in for the simulator wherever the controller or the check reads it.
+
+    The object pose and the joint angles are `late` steps old and carry the error;
+    velocities are not measured and count as zero. The error sequence depends only
+    on object and seed, so every variant gets the same one."""
+
+    def __init__(self, env, obj, seed, late=0, pos=(0, 0), rot=(0, 0), joint=0, steps=500):
+        import collections, mujoco, numpy as np
+        self.mj, self.np, self.env, self.late = mujoco, np, env, late
+        self.model_, self.data_ = env.model_, mujoco.MjData(env.model_)
+        rng = np.random.default_rng([seed, OBJECTS.index(obj)])
+        self.shift = pos[0] * rng.standard_normal(3) + pos[1] * rng.standard_normal((steps, 3))
+        axes = rng.standard_normal((steps + 1, 3))
+        axes /= np.linalg.norm(axes, axis=1, keepdims=True)
+        angle = rng.standard_normal(steps + 1) * np.r_[rot[0], np.full(steps, rot[1])]
+        self.turn = [self.quat(a, t) for a, t in zip(axes, angle)]
+        self.joint = joint * rng.standard_normal((steps, 16))
+        self.past = collections.deque([env.data_.qpos.copy()], maxlen=late + 1)
+        env.viewer_.sync = lambda: self.past.append(env.data_.qpos.copy())  # called after every simulator step
+
+    def quat(self, axis, angle):
+        q = self.np.zeros(4)
+        self.mj.mju_axisAngle2Quat(q, axis, angle)
+        return q
+
+    def read(self, k):
+        d, q = self.data_, self.past[0].copy()
+        q[:16] += self.joint[k]
+        q[-7:-4] += self.shift[k]
+        for turn in (self.turn[1 + k], self.turn[0]):
+            old = q[-4:].copy()
+            self.mj.mju_mulQuat(q[-4:], turn, old)
+        self.mj.mj_resetData(self.model_, d)
+        d.qpos[:] = q
+        self.mj.mj_forward(self.model_, d)
+        return self.np.concatenate((q[-7:], q[:16]))
+
+
+def nearest_contacts(contact, limit):
+    """A measured pose can overlap the hand and give more contacts than the
+    authors' arrays hold: keep the deepest ones."""
+    old = contact.reformat
+
+    def reformat(c):
+        keep = sorted(range(len(c["con_phi_list"])), key=lambda i: c["con_phi_list"][i])[:limit]
+        return old({n: [v[i] for i in sorted(keep)] for n, v in c.items()})
+    contact.reformat = reformat
 
 
 class LookAhead:
@@ -143,7 +204,7 @@ def setup(repo):
 
 def trial(job):
     import contextlib, numpy as np
-    hand, obj, seed, variant, window, min_drop = job
+    hand, obj, seed, variant, window, min_drop, sense = job
     mod = lambda n: importlib.import_module(n)
     param = mod(f"examples.mpc.{hand}.{obj}.params").ExplicitMPCParams(rand_seed=seed, target_type="rotation")
     if variant in KEEP:
@@ -155,26 +216,29 @@ def trial(job):
     from utils import metrics
     contact = mod(f"contact.{hand}_collision_detection").Contact(param)
     env = mod(f"envs.{hand}_env").MjSimulator(param)
+    seen = Sensor(env, obj, seed, steps=H, **SENSE[sense]) if SENSE[sense] else None
+    if seen:
+        nearest_contacts(contact, param.max_ncon_)
     with contextlib.redirect_stdout(open(os.devnull, "w")):
         mpc = mod("planning.mpc_explicit").MPCExplicit(param)
-        look = LookAhead(param, env, contact, mpc, LOOK[variant], variant == "veto_wrong") if variant in LOOK else None
+        look = LookAhead(param, seen or env, contact, mpc, LOOK[variant], variant == "veto_wrong") if variant in LOOK else None
         rule, n_rec, left, since, best = VARIANTS[variant], 0, 0, 0, np.inf
         home = np.array(param.init_robot_qpos_, float)
         ok, steps, traj, t0 = 0, 0, [], time.time()
         while steps < H:
-            q = env.get_state()
+            q = seen.read(steps) if seen else env.get_state()
             if left > 0:
                 action = np.clip(home - q[7:], param.mpc_u_lb_, param.mpc_u_ub_)
                 left -= 1
             else:
-                phi, jac = contact.detect_once(env)
+                phi, jac = contact.detect_once(seen or env)
                 if look:
                     action = look(q, phi, jac)
                     n_rec = look.used
                 else:
                     sol = mpc.plan_once(param.target_p_, param.target_q_, q, phi, jac, sol_guess=param.sol_guess_)
                     param.sol_guess_, action = sol["sol_guess"], sol["action"]
-            env.step(action)
+            env.step(action + seen.joint[steps] if seen else action)  # the target is built on the joint reading
             steps += 1
             q = env.get_state()
             ep = metrics.comp_pos_error(q[:3], param.target_p_)
@@ -197,7 +261,7 @@ def trial(job):
                     param.model_params = rule["ks"][(n_rec - 1) % len(rule["ks"])]
                     left, since, best = rule["regrasp"], 0, np.inf
     tail = np.array(traj[-20:]).mean(0)
-    return dict(hand=hand, obj=obj, seed=seed, variant=variant, window=window, success=bool(steps < H),
+    return dict(hand=hand, obj=obj, seed=seed, variant=variant, window=window, **({"sense": sense} if seen else {}), success=bool(steps < H),
                 steps=steps, recoveries=n_rec, pos_err=float(tail[0]), quat_err=float(tail[1]),
                 sec=round(time.time() - t0, 1), **({"trace": [round(float(x[1]), 4) for x in traj[::5]]}))
 
@@ -206,7 +270,7 @@ def safe(job):
     try:
         return trial(job)
     except Exception as e:
-        return dict(hand=job[0], obj=job[1], seed=job[2], variant=job[3], window=job[4], success=False, error=repr(e))
+        return dict(hand=job[0], obj=job[1], seed=job[2], variant=job[3], window=job[4], sense=job[6], success=False, error=repr(e))
 
 
 if __name__ == "__main__":
@@ -218,11 +282,12 @@ if __name__ == "__main__":
     a.add_argument("--variants", default="base")
     a.add_argument("--window", default="60")
     a.add_argument("--min-drop", type=float, default=0.25)
+    a.add_argument("--sense", default="exact", help=", ".join(SENSE))
     a.add_argument("--out", required=True)
     a.add_argument("--procs", type=int, default=os.cpu_count())
     a = a.parse_args()
     out = os.path.abspath(a.out)
-    jobs = [(h, o, s, v, w, a.min_drop) for s in seeds_of(a.seeds) for v in a.variants.split(",")
+    jobs = [(h, o, s, v, w, a.min_drop, x) for s in seeds_of(a.seeds) for x in a.sense.split(",") for v in a.variants.split(",")
             for w in ([60] if VARIANTS[v] is None else map(int, a.window.split(",")))
             for h in a.hands.split(",") for o in a.objects.split(",")]
     print(len(jobs), "trials", flush=True)
