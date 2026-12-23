@@ -5,9 +5,10 @@ Manipulation" (Jin, RSS 2025), using the authors' code unchanged.
   python run_trials.py --repo <clone> --hands allegro,trifinger \
       --seeds 0-19 --variants base --out base.jsonl
 
-Each trial follows the authors' examples/mpc/<hand>/<object>/test.py line by
-line; only the viewer window is replaced by a stub. `--variants` adds recovery
-rules that act only when the task error has stopped falling.
+The loop in trial() follows the steps of the authors'
+examples/mpc/<hand>/<object>/test.py; the viewer window is replaced by a stub.
+Variants: base = released code; veto = with the look-ahead check; veto_wrong =
+the same check with a wrong model; the others are rules that were tried and dropped.
 """
 import argparse, importlib, json, multiprocessing as mp, os, re, sys, time, types
 
