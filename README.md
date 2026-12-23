@@ -1,6 +1,6 @@
 # Look-ahead check for in-hand reorientation with complementarity-free MPC
 
-In simulation, an Allegro hand that turns an object on its palm with complementarity-free MPC drops the object in 39 of 510 trials. Playing each plan forward in a copy of the simulator before using it brings that down to 9, and success rises from 88.2% to 92.5%. With sensor error and an 80 ms delay of the size reported for real hands, both versions get much worse, and the check still cuts drops from 173 to 104.
+In simulation, an Allegro hand that turns an object on its palm with complementarity-free MPC drops the object in 39 of 510 trials. Playing each plan forward in a copy of the simulator before using it brings that down to 9, and success rises from 88.2% to 92.5%. With sensor error and an 80 ms delay, at levels based on published work with real hands, both versions get much worse, and the check still cuts drops from 173 to 104.
 
 ![The same trial twice: with the released code the binoculars fall off the palm, with the check they reach the target orientation](demo.gif)
 
@@ -8,23 +8,25 @@ In simulation, an Allegro hand that turns an object on its palm with complementa
 
 ## Results
 
-The method and the controller are from W. Jin, "Complementarity-Free Multi-Contact Modeling and Optimization for Dexterous Manipulation" (RSS 2025, [arXiv 2408.07855](https://arxiv.org/abs/2408.07855)). This is an independent rerun of its TriFinger and Allegro experiments with the [released code](https://github.com/asu-iris/Complementarity-Free-Dexterous-Manipulation), unchanged at commit `87b320f`, plus the check.
+The method and the controller are from W. Jin, "Complementarity-Free Multi-Contact Modeling and Optimization for Dexterous Manipulation" (RSS 2025, [arXiv 2408.07855](https://arxiv.org/abs/2408.07855)). This is an independent rerun of its TriFinger and Allegro experiments with the [released code](https://github.com/asu-iris/Complementarity-Free-Dexterous-Manipulation), unchanged at commit `87b320f`, plus the check. Success is the stopping rule of the released test scripts: the orientation error stays below the script's threshold for 21 control steps in a row, within 500 steps. For the Allegro hand the scripts do not test the position.
 
 | | Paper | Released code, rerun | With look-ahead check |
 |---|---|---|---|
 | Allegro, new seeds 2000-2029: success | | 450/510 = 88.2% | **472/510 = 92.5%** |
 | Allegro, new seeds 2000-2029: object dropped | | 39 | **9** |
-| Allegro, paper's seeds 0-19 (Table VIII): success | 97.64% | 316/340 = 92.9% | 322/340 = 94.7% |
-| Allegro, paper's seeds 0-19: object dropped | | 15 | 4 |
-| TriFinger, paper's seeds 0-19 (Table VII): success | 97.0% | 326/340 = 95.9% | not tested |
+| Allegro, seeds 0-19 of the released scripts (Table VIII): success | 97.64% | 316/340 = 92.9% | 322/340 = 94.7% |
+| Allegro, seeds 0-19: object dropped | | 15 | 4 |
+| TriFinger, seeds 0-19 (Table VII): success | 97.0% | 326/340 = 95.9% | not tested |
 
 - On the new seeds, the check turned 25 failures into successes and 3 successes into failures.
 - With a wrong model in the copy (object 30% too heavy, friction 30% too low) it still reached 471/510 = 92.4%, with 13 drops.
-- A drop is a failed trial that ends with the object more than 10 cm from its target. The rule was chosen on seeds 1000-1009 and then fixed.
+- A drop is a failed trial in which the object is more than 10 cm from its target, averaged over the last 20 steps. The check was chosen on seeds 1000-1009 and then fixed.
+- The check prevents drops; it does not place the object better. If success also asks for a position within 2 cm of the target, it is 351 without and 357 with the check.
+- On another CPU type 4-7% of the single outcomes change, while the totals stay within 4 trials (partial rerun, 442 trials per version).
 
 ### With sensor error and delay
 
-A real hand does not know the exact state. In this test the controller and the check both see the object pose with an error of about 8 mm and 7.5 degrees, joint angles with an error of 0.005 rad, and readings that are 80 ms old. Same 510 trials, seeds 2000-2029. The levels, their sources and the expected outcome were [committed before the run](PLAN-sensing.md).
+A real hand does not know the exact state. In this test the controller and the check both see the object pose with an error of about 8 mm and 7 degrees, joint angles with an error of 0.005 rad (standard deviation; the source gives this as its upper limit), and readings that are 80 ms old. The joint target is built on the current joint angles plus the error. Contacts beyond the 20 that the released code can hold are left out, the deepest are kept. Same 510 trials, seeds 2000-2029. The levels, their sources and the expected outcome were [committed before the run](PLAN-sensing.md).
 
 | What the controller sees | Success, released code | Success, with check | Dropped, released code | Dropped, with check |
 |---|---|---|---|---|
@@ -38,7 +40,7 @@ A real hand does not know the exact state. In this test the controller and the c
 
 - The test set in the plan is met: fewer drops (exact McNemar test, p < 0.0001) and not fewer successes (35 failures became successes, 11 successes became failures, p = 0.0005).
 - The plan expected 70-80% success for the released code at the full level. It was 55.1%, so sensor error hurts far more than expected. Error costs more than delay, as expected.
-- The check prevents 40% of the drops here, against 77% with the exact state. Many saved objects stay on the palm without reaching the target: failures of that kind rise from 56 to 101.
+- Drops fall by 40% here, against 77% with the exact state: 80 are prevented and 11 are new. Of the 80, 32 become successes and 44 end 6-10 cm from the target. If a drop is counted from 7 cm, where the check steps in, the fall is 21% (178 to 141).
 - With the wrong model as well (30% too heavy, friction 30% too low): 300 successes, 105 drops.
 
 One-page write-up: [result.pdf](result.pdf).
@@ -53,7 +55,7 @@ One-page write-up: [result.pdf](result.pdf).
 
 - Everything is in simulation. In the sensor test the readings are not filtered, the delay is not compensated, and the copy starts at rest because velocities are not measured.
 - A control step takes about 0.13 s instead of 0.05 s on a shared CPU, and 0.17 s with full sensor error, where the check steps in more often. That is longer than the 0.1 s control step.
-- The slender stick is still the hardest object: 12 failures in 30 new trials, with and without the check.
+- With the exact state the slender stick stays the hardest object: 12 failures in 30 new trials, with and without the check. With full sensor error the airplane (24) and the bowl (23) fail as often as the stick (22).
 
 ## Run it
 
@@ -66,7 +68,7 @@ python run_trials.py --repo lab --hands allegro --objects binoculars,cup,piggy_b
 python stats.py quick.jsonl
 ```
 
-These six trials take about a minute: the released code succeeds in 1 of 3, the version with the check in 3 of 3. For the table, leave out `--objects` and use `--seeds 2000-2029` (about 2.3 CPU hours). Add `--sense both` for the sensor test. `python figure.py` draws the figure from `results/`.
+These six trials take about a minute: the released code succeeds in 1 of 3, the version with the check in 3 of 3. For the table, leave out `--objects` and use `--seeds 2000-2029` (about 2.3 CPU hours). Use `--seeds 0-19` for the seeds of the released scripts, `--hands trifinger --variants base` for the TriFinger, `--variants veto_wrong` for the wrong model, and `--sense both,error,delay,half` for the sensor test. `python figure.py` draws the figure from `results/`.
 
 `.github/workflows/run.yml` holds the full environment and splits a run over several machines. `results/` has one line per trial:
 

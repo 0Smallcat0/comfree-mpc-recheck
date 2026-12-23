@@ -38,3 +38,5 @@ Allegro hand, 17 objects, seeds 2000-2029, the same 510 trials as in the README.
 ## How it is judged
 
 The check keeps its advantage if, in `both`, it has fewer drops (exact McNemar test on the 510 pairs, p < 0.05) and not fewer successes. If only one of the two holds, or neither, the README says so. A drop is a failed trial that ends more than 10 cm from the target, as before.
+
+**Corrections after the run (2026-12-23).** The orientation error of these levels is 7.0 degrees on average, not 7.5. The joint error was drawn with a standard deviation of 0.005 rad, which is larger than the "up to 0.005 rad" of its source. Neither changes the trials.
