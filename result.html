@@ -1,8 +1,8 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>Complementarity-free MPC: rerun and a look-ahead check</title><style>
-@page{size:letter;margin:0}body{margin:0;font:9.7pt/1.34 Arial,sans-serif;color:#1c1f24}main{padding:12mm 17mm}
+@page{size:letter;margin:0}body{margin:0;font:9.3pt/1.3 Arial,sans-serif;color:#1c1f24}main{padding:9mm 17mm}
 h1{font-size:15.5pt;line-height:1.2;margin:0 0 4pt}.by{color:#555;margin:0 0 9pt;font-size:9.5pt}h2{font-size:11.5pt;margin:10pt 0 3pt;color:#1f5fa8}p{margin:0 0 5pt}
 table{border-collapse:collapse;width:100%;margin:4pt 0 5pt;font-size:9.6pt}td,th{padding:3pt 6pt;text-align:right;border-bottom:.6pt solid #ccd}th{border-bottom:1pt solid #333}td:first-child,th:first-child{text-align:left}td,th{white-space:nowrap}
-img{width:92%;display:block;margin:0 auto;margin:2pt 0 0}.cap,.foot{font-size:8.8pt;color:#444}.foot{margin-top:7pt;border-top:.6pt solid #ccd;padding-top:5pt}</style><main>
+img{width:80%;display:block;margin:0 auto;margin:2pt 0 0}.cap,.foot{font-size:8.8pt;color:#444}.foot{margin-top:7pt;border-top:.6pt solid #ccd;padding-top:5pt}</style><main>
 <h1>Look-ahead check for Allegro hand reorientation: drops fall from 39 to 9 in 510 trials</h1>
 <p class="by">Chih-Chun Tsai, December 2026. Based on W. Jin, "Complementarity-Free Multi-Contact Modeling and Optimization for Dexterous Manipulation", RSS 2025, and its released code.</p>
 <h2>1. Rerun of the released code</h2>
@@ -13,10 +13,12 @@ img{width:92%;display:block;margin:0 auto;margin:2pt 0 0}.cap,.foot{font-size:8.
 <p>A second full run on different machines gave the same outcome and the same number of steps in all 680 trials. The Allegro rate is 4.7 points below the paper; MuJoCo 3.1.6 gives 318/340, still below it. In 15 of the 24 Allegro failures the object fell off the palm.</p>
 <h2>2. Look-ahead check</h2>
 <p>Before each action, the MPC plan is played forward for 8 steps in a copy of the simulator. If the object stays within 7 cm of its target position, the plan is used unchanged. If not, four plans re-solved with other step limits and contact stiffnesses, holding still, and moving the fingers toward their start pose are compared by the paper's own cost plus a drop penalty, and the best one is used.</p>
-<img src="figure.png" alt="Success rates and failure types with and without the look-ahead check">
-<p class="cap">Left: Allegro success with 95% intervals; the axis starts at 80%. Right: how the failed trials on the new seeds ended.</p>
 <p>The rule was chosen on seeds 1000&ndash;1009 and then fixed. On 510 new trials success rose from 450 to 472 (88.2% to 92.5%): 25 failures became successes and 3 successes became failures (exact McNemar test, p &lt; 0.0001). On the paper's own seeds it rose from 316 to 322 of 340.</p>
 <p><b>With a wrong model.</b> With the object 30% too heavy and friction 30% too low in the copy, the check still reached 471/510 (92.4%), with 13 drops.</p>
-<h2>3. Scope</h2>
-<p>All results are in simulation, and the copy starts from the exact simulator state; a real hand would need state estimation. A control step takes about 0.13 s instead of 0.05 s on a shared CPU. The slender stick stays the hardest object: 12 failures in 30 new trials with and without the check.</p>
+<h2>3. With sensor error and delay</h2>
+<p>Controller and check see the object pose with an error of about 8 mm and 7.5&deg;, joint angles with an error of 0.005 rad, and readings that are 80 ms old: the size reported for real hands (OpenAI, arXiv 1808.00177; Qi et al., arXiv 2210.04887). Levels and test were published before the run. On the same 510 trials the released code succeeds in 281 (55.1%) and drops the object in 173. With the check it is 305 (59.8%) and 104 (exact McNemar tests, p = 0.0005 and p &lt; 0.0001).</p>
+<img src="figure.png" alt="Success rate and dropped objects at each level of sensor error, with and without the check">
+<p class="cap">Seeds 2000&ndash;2029, 510 trials per bar. Left: success with 95% intervals. Right: trials in which the object fell off the palm.</p>
+<h2>4. Scope</h2>
+<p>All results are in simulation. Readings are not filtered and the delay is not compensated. A control step takes about 0.13 s instead of 0.05 s on a shared CPU (0.17 s with full sensor error). The slender stick stays the hardest object: 12 failures in 30 new trials with and without the check, exact state.</p>
 <p class="foot">Lab code: asu-iris/Complementarity-Free-Dexterous-Manipulation, commit 87b320f, unchanged. MuJoCo 3.2.2, CasADi 3.6.7, Python 3.11. Success: the stopping rule of the released test scripts. Drop: a failed trial that ends with the object more than 10 cm from its target. &plusmn; is the standard deviation over objects.</p></main></html>
