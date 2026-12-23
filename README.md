@@ -19,10 +19,10 @@ The method and the controller are from W. Jin, "Complementarity-Free Multi-Conta
 | TriFinger, seeds 0-19 (Table VII): success | 97.0% | 326/340 = 95.9% | not tested |
 
 - On the new seeds, the check turned 25 failures into successes and 3 successes into failures.
-- With a wrong model in the copy (object 30% too heavy, friction 30% too low) it still reached 471/510 = 92.4%, with 13 drops.
+- With a wrong model in the copy (object 30% too heavy, friction 30% too low) it still reached 471/510 = 92.4%, with 13 drops. The opposite error is the dangerous one, because the copy then holds what the hand would drop: with the object 30% too light and friction 30% too high, drops still fell from 39 to 16 and successes rose from 450 to 466 (exact McNemar tests, p < 0.0001 and p = 0.0009; [plan](PLAN-grip.md)).
 - A drop is a failed trial in which the object is more than 10 cm from its target, averaged over the last 20 steps. The check was chosen on seeds 1000-1009 and then fixed.
 - The check prevents drops; it does not place the object better. If success also asks for a position within 2 cm of the target, it is 351 without and 357 with the check.
-- On another CPU type 4-7% of the single outcomes change, while the totals stay within 4 trials (partial rerun, 442 trials per version).
+- On another CPU type 4-7% of the single outcomes change, while the totals stay within 4 trials with the exact state (partial rerun, 442 trials per version). With full sensor error the totals of two full runs differ by up to 9 of 510.
 
 ### With sensor error and delay
 
@@ -42,6 +42,7 @@ A real hand does not know the exact state. In this test the controller and the c
 - The plan expected 70-80% success for the released code at the full level. It was 55.1%, so sensor error hurts far more than expected. Error costs more than delay, as expected.
 - Drops fall by 40% here, against 77% with the exact state: 80 are prevented and 11 are new. Of the 80, 32 become successes and 44 end 6-10 cm from the target. If a drop is counted from 7 cm, where the check steps in, the fall is 21% (178 to 141).
 - With the wrong model as well (30% too heavy, friction 30% too low): 300 successes, 105 drops.
+- With the opposite wrong model (30% too light, friction 30% too high), in a run of its own: drops fell from 169 to 112 (p < 0.0001), successes went from 289 to 298 (p = 0.22). In the same run the check with the exact model had 103 drops and 314 successes. This repeats the main result on other machines (169 to 103 here, 173 to 104 above).
 
 One-page write-up: [result.pdf](result.pdf).
 
@@ -68,11 +69,12 @@ python run_trials.py --repo lab --hands allegro --objects binoculars,cup,piggy_b
 python stats.py quick.jsonl
 ```
 
-These six trials take about a minute: the released code succeeds in 1 of 3, the version with the check in 3 of 3. For the table, leave out `--objects` and use `--seeds 2000-2029` (about 2.3 CPU hours). Use `--seeds 0-19` for the seeds of the released scripts, `--hands trifinger --variants base` for the TriFinger, `--variants veto_wrong` for the wrong model, and `--sense both,error,delay,half` for the sensor test. `python figure.py` draws the figure from `results/`.
+These six trials take about a minute: the released code succeeds in 1 of 3, the version with the check in 3 of 3. For the table, leave out `--objects` and use `--seeds 2000-2029` (about 2.3 CPU hours). Use `--seeds 0-19` for the seeds of the released scripts, `--hands trifinger --variants base` for the TriFinger, `--variants veto_wrong` or `veto_grip` for the two wrong models, and `--sense both,error,delay,half` for the sensor test. `python figure.py` draws the figure from `results/`.
 
 `.github/workflows/run.yml` holds the full environment and splits a run over several machines. `results/` has one line per trial:
 
 - `paper.jsonl`, `paper-trifinger.jsonl`: seeds 0-19; `paper-kaggle.jsonl` is the first run of the same trials, `paper-mujoco316.jsonl` uses MuJoCo 3.1.6
+- `grip.jsonl`: seeds 2000-2029, released code, exact model and the copy that grips better than the hand, with exact state and with full sensor error
 - `fresh.jsonl`, `fresh-wrong.jsonl`: seeds 2000-2029, look-ahead with the exact and with the wrong model
 - `sensing.jsonl`: seeds 2000-2029 with sensor error and delay (`--sense both,error,delay,half`)
 - `dev-*.jsonl`: seeds 1000-1009; `dev-other-rules.jsonl` and `dev-pick.jsonl` hold the other rules tried (restarting stalled grasps, other cost weights, always choosing the cheapest plan); none gained more than 2 successes in 170 Allegro trials, against 7 for the look-ahead check
